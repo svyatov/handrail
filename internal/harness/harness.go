@@ -93,6 +93,7 @@ const (
 	toolAgent              = "Agent"
 	kindShell              = "shell"
 	kindFileEdit           = "file_edit"
+	kindFileRead           = "file_read"
 )
 
 // Errors a payload handrail cannot read at all fails with.
@@ -179,6 +180,26 @@ var adapters = []Adapter{
 			"--no-extensions, --trusted-extension, disabledExtensions and live source suspension can prevent enforcement",
 		},
 	},
+	{
+		Name: nameAgy, title: "Antigravity", dir: ".gemini/config", homeEnv: "", file: "hooks.json",
+		sessionEnv: "ANTIGRAVITY_CONVERSATION_ID", bypass: agyBypass,
+		aliases: nil, agentTypeKey: "", agentPromptKey: "", patchInShell: false, conditions: false,
+		events: []eventCaps{
+			{name: eventPreToolUse, deny: permissionDeny, ask: true},
+			{name: eventPostToolUse, silent: true},
+			{name: eventUserPromptSubmit, deny: decisionBlock, inject: true},
+			{name: eventSessionStart, inject: true},
+			{name: eventStop, deny: continueOnce, silent: true},
+		},
+		quirks: []string{
+			failOpenQuirk,
+			"PreToolUse has no passive context-injection channel; warn rules allow with reason, " +
+				"and PostToolUse cannot inject context or notify the user without overwriting tool output",
+			"Stop payloads carry no last assistant message, so rules testing response never match there",
+			"remote agent sessions (--remote-agent) and other PreToolUse hooks using overwrite " +
+				"can bypass or rewrite inspected calls",
+		},
+	},
 }
 
 // Adapters lists every harness handrail speaks, in the order sync reports them.
@@ -234,6 +255,10 @@ type Call struct {
 // that is not an object, or a tool input that is not one, fails it. The
 // session is read even then, since the Decision log names it.
 func (a Adapter) Normalize(event string, data []byte) (Call, error) {
+	if a.Name == nameAgy {
+		return agyNormalize(event, data)
+	}
+
 	decoded, err := decodeEnvelope(data)
 	session, _ := decoded.fields["session_id"].(string)
 
@@ -489,7 +514,7 @@ func classify(tool string) string {
 	case "Edit", "Write", "NotebookEdit", "apply_patch":
 		return kindFileEdit
 	case "Read":
-		return "file_read"
+		return kindFileRead
 	case toolAgent:
 		return "agent"
 	case "WebFetch", "WebSearch", "webrun":
@@ -790,6 +815,10 @@ const stderrExit = 2
 // translates them to its runtime. human is what the user sees on systemMessage,
 // and delivery's Outcome is the one delivered, already this harness's.
 func (a Adapter) Deliver(event, message, human string, delivery Delivery, stdout, stderr io.Writer) int {
+	if a.Name == nameAgy {
+		return agyDeliver(event, message, human, delivery, stdout, stderr)
+	}
+
 	if message == "" && human == "" {
 		return 0
 	}
@@ -895,7 +924,7 @@ func (a Adapter) shellEdits(event string, tools []string, input map[string]any) 
 // harness uses, because tool is the harness's own vocabulary and kind the
 // portable one.
 func (a Adapter) toolNames(tool string) []string {
-	if a.Name == nameOMP {
+	if a.Name == nameOMP || a.Name == nameAgy {
 		return []string{tool}
 	}
 

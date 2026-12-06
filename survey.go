@@ -150,7 +150,9 @@ func cmdSurvey(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 func trackedPaths(root string, globs map[string]*regexp.Regexp) ([]string, error) {
 	return gitindex.Paths(root, func(path string) bool {
 		if path == claudeLocal || path == ".claude" || path == ".claude/rules" ||
-			strings.HasPrefix(path, ".claude/rules/") {
+			strings.HasPrefix(path, ".claude/rules/") ||
+			path == ".agents" || path == ".agents/rules" ||
+			strings.HasPrefix(path, ".agents/rules/") {
 			return true
 		}
 
@@ -241,8 +243,14 @@ func instructionSeeds(root string, tracked []string) []instructionSeed {
 		}
 	}
 
-	for _, name := range []string{"AGENTS.override.md", "AGENTS.md", "CONTRIBUTING.md"} {
+	for _, name := range []string{"AGENTS.override.md", "AGENTS.md", "GEMINI.md", "CONTRIBUTING.md"} {
 		seeds = append(seeds, instructionSeed{filepath.Join(root, name), false})
+	}
+
+	if dotAgents := filepath.Join(root, ".agents"); !committedLink(dotAgents) {
+		for _, path := range ruleFiles(filepath.Join(dotAgents, "rules"), committedLink) {
+			seeds = append(seeds, instructionSeed{path, false})
+		}
 	}
 
 	return append(seeds, userSeeds()...)
@@ -276,6 +284,21 @@ func userSeeds() []instructionSeed {
 		}
 
 		seeds = append(seeds, instructionSeed{global, false})
+	}
+
+	agy, _ := harness.Lookup("agy")
+	if dir := agy.UserDir(); dir != "" {
+		seeds = append(seeds,
+			instructionSeed{filepath.Join(dir, "GEMINI.md"), false},
+			instructionSeed{filepath.Join(dir, "AGENTS.md"), false},
+		)
+
+		entries, _ := os.ReadDir(filepath.Join(dir, "rules"))
+		for _, entry := range entries {
+			if strings.HasSuffix(entry.Name(), ".md") {
+				seeds = append(seeds, instructionSeed{filepath.Join(dir, "rules", entry.Name()), false})
+			}
+		}
 	}
 
 	return seeds

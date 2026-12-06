@@ -83,6 +83,7 @@ func sandboxHome(t *testing.T) string {
 
 	for _, key := range []string{
 		"OMP_PROFILE", "PI_PROFILE", "PI_CONFIG_DIR", "PI_CODING_AGENT_DIR", "HANDRAIL_OMP_SESSION",
+		"ANTIGRAVITY_CONVERSATION_ID", "ANTIGRAVITY_AGENT", "ANTIGRAVITY_APP_DATA_DIR",
 	} {
 		t.Setenv(key, "")
 	}

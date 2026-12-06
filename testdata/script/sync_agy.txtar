@@ -1,0 +1,103 @@
+# Antigravity (agy) detection, hooks.json sync, preservation, and reporting.
+! exec handrail sync --harness agy
+stderr 'agy not found; install it and run it once'
+! exists home/.gemini
+
+# Detection succeeds when ~/.gemini/antigravity-cli exists, even before
+# ~/.gemini/config is created.
+mkdir home/.gemini/antigravity-cli
+exec handrail trust
+exec handrail sync --harness agy
+stdout 'agy: wrote 5 hook entries to .*/home/\.gemini/config/hooks\.json'
+stdout 'agy: warn degraded to skip for on-end: Antigravity has no SessionEnd event'
+stdout 'agy: PostToolUse cannot tell the human: Antigravity shows the user no hook output there'
+stdout 'agy: Stop cannot tell the human: Antigravity shows the user no hook output there'
+stdout 'agy: hook errors and timeouts fail open'
+stdout 'agy: PreToolUse has no passive context-injection channel'
+stdout 'agy: Stop payloads carry no last assistant message'
+stdout 'agy: remote agent sessions \(--remote-agent\)'
+
+# Verify grouped and flat structure and event mapping in hooks.json.
+grep '"handrail": \{' home/.gemini/config/hooks.json
+grep '"matcher": "\*"' home/.gemini/config/hooks.json
+grep 'hook agy PreToolUse' home/.gemini/config/hooks.json
+grep 'hook agy PostToolUse' home/.gemini/config/hooks.json
+grep '"PreInvocation": \[' home/.gemini/config/hooks.json
+grep 'hook agy UserPromptSubmit' home/.gemini/config/hooks.json
+grep 'hook agy SessionStart' home/.gemini/config/hooks.json
+grep 'hook agy Stop' home/.gemini/config/hooks.json
+
+# Idempotent resync writes no diff.
+cp home/.gemini/config/hooks.json first.json
+exec handrail sync --harness agy
+stdout 'agy: 5 hook entries already current in .*/home/\.gemini/config/hooks\.json'
+cmp home/.gemini/config/hooks.json first.json
+
+# Foreign named hooks and foreign handlers are preserved, and enabled: false is cleared.
+cp with-foreign.json home/.gemini/config/hooks.json
+exec handrail sync --harness agy
+stdout 'agy: wrote 5 hook entries'
+grep '"my-linter": \{' home/.gemini/config/hooks.json
+grep './lint.sh' home/.gemini/config/hooks.json
+grep './custom-stop.sh' home/.gemini/config/hooks.json
+! grep '"enabled": false' home/.gemini/config/hooks.json
+
+# Moved binary replaces old handrail entries instead of stacking duplicates.
+mkdir moved
+exec sh -c 'cp "$(command -v handrail)" "$WORK/moved/handrail"'
+exec $WORK/moved/handrail sync --harness agy
+stdout 'agy: wrote 5 hook entries'
+grep 'moved/handrail hook agy PreToolUse' home/.gemini/config/hooks.json
+exec sh -c 'test "$(grep -c "hook agy PreToolUse" "$WORK/home/.gemini/config/hooks.json")" -eq 1'
+exec sh -c 'test "$(grep -c "hook agy Stop" "$WORK/home/.gemini/config/hooks.json")" -eq 1'
+
+# Detection also works for Antigravity App and IDE user directories.
+rm home/.gemini
+mkdir home/.gemini/antigravity
+exec handrail sync --harness agy
+stdout 'agy: wrote 5 hook entries'
+rm home/.gemini
+mkdir home/.gemini/antigravity-ide
+exec handrail sync --harness agy
+stdout 'agy: wrote 5 hook entries'
+
+# Corrupt JSON fails sync cleanly.
+cp broken.json home/.gemini/config/hooks.json
+! exec handrail sync --harness agy
+stderr 'handrail: agy: .*hooks\.json'
+
+-- .git/HEAD --
+ref: refs/heads/main
+-- .handrail/on-end.md --
+---
+event: SessionEnd
+action: warn
+---
+Session ended.
+-- with-foreign.json --
+{
+  "my-linter": {
+    "PostToolUse": [
+      {
+        "matcher": "write_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "./lint.sh"
+          }
+        ]
+      }
+    ]
+  },
+  "handrail": {
+    "enabled": false,
+    "Stop": [
+      {
+        "type": "command",
+        "command": "./custom-stop.sh"
+      }
+    ]
+  }
+}
+-- broken.json --
+{ not valid json

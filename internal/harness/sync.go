@@ -38,6 +38,10 @@ func (a Adapter) UserDir() string {
 
 // Installed reports whether the harness has run on this machine.
 func (a Adapter) Installed() bool {
+	if a.Name == nameAgy {
+		return agyInstalled()
+	}
+
 	dir := a.UserDir()
 	if dir == "" {
 		return false
@@ -65,8 +69,11 @@ func (a Adapter) path(file string) string {
 // ConfigPath is the one file sync writes: user-level, never project-level.
 func (a Adapter) ConfigPath() string { return a.path(a.file) }
 
-// commandKey is the key a hook entry holds its command line under.
-const commandKey = "command"
+// commandKey and hooksKey are the JSON keys hook entries use.
+const (
+	commandKey = "command"
+	hooksKey   = "hooks"
+)
 
 // Installation is what Install did: how many hook entries it wrote, and
 // whether the file needed changing.
@@ -80,8 +87,11 @@ type Installation struct {
 // as it was: these are the user's settings, and handrail is one tenant among
 // several.
 func (a Adapter) Install(bin string) (Installation, error) {
-	if a.Name == nameOMP {
+	switch a.Name {
+	case nameOMP:
 		return a.installOMP(bin)
+	case nameAgy:
+		return a.installAgy(bin)
 	}
 
 	var none Installation
@@ -95,7 +105,7 @@ func (a Adapter) Install(bin string) (Installation, error) {
 
 	settings := cfg.settings
 
-	hooks, _ := settings["hooks"].(map[string]any)
+	hooks, _ := settings[hooksKey].(map[string]any)
 	if hooks == nil {
 		hooks = map[string]any{}
 	}
@@ -106,14 +116,14 @@ func (a Adapter) Install(bin string) (Installation, error) {
 		// No matcher: the matcher field is optional on every event that has one,
 		// and handrail classifies the tool itself, so one shape fits every event.
 		hooks[event] = append(groups, map[string]any{
-			"hooks": []any{map[string]any{
-				"type":     "command",
+			hooksKey: []any{map[string]any{
+				"type":     commandKey,
 				commandKey: a.command(bin, event),
 			}},
 		})
 	}
 
-	settings["hooks"] = hooks
+	settings[hooksKey] = hooks
 
 	// Map keys marshal in sorted order, so the same ruleset yields the same
 	// bytes: idempotence is what keeps a hash-trusting harness from re-prompting.
@@ -201,8 +211,11 @@ func (a Adapter) entryBinary(command, event string) (string, bool) {
 // invokes, in the order sync wrote them. An event handrail has no entry for
 // comes back empty, which is what doctor calls a missing entry.
 func (a Adapter) Entries() ([]Entry, error) {
-	if a.Name == nameOMP {
+	switch a.Name {
+	case nameOMP:
 		return a.ompEntries()
+	case nameAgy:
+		return a.agyEntries()
 	}
 
 	cfg, err := a.read()
@@ -210,35 +223,40 @@ func (a Adapter) Entries() ([]Entry, error) {
 		return nil, err
 	}
 
-	hooks, _ := cfg.settings["hooks"].(map[string]any)
+	hooks, _ := cfg.settings[hooksKey].(map[string]any)
 
 	out := make([]Entry, 0, len(a.events))
 	for _, c := range a.events {
-		event := c.name
-		entry := Entry{Event: event, Binary: "", Narrowed: false, Async: false}
-
-		groups, _ := hooks[event].([]any)
-		for _, g := range groups {
-			group, _ := g.(map[string]any)
-
-			inner, _ := group["hooks"].([]any)
-			for _, h := range inner {
-				hook, _ := h.(map[string]any)
-
-				cmd, _ := hook[commandKey].(string)
-				if bin, ok := a.entryBinary(cmd, event); ok {
-					_, conditional := hook["if"]
-					entry.Binary = bin
-					entry.Narrowed = (a.conditions && conditional) || (matches(event) && narrows(group["matcher"]))
-					entry.Async = a.background(event, hook)
-				}
-			}
-		}
-
-		out = append(out, entry)
+		out = append(out, a.eventEntry(hooks[c.name], c.name))
 	}
 
 	return out, nil
+}
+
+// eventEntry finds handrail's installed entry for event in a Claude/Codex hook
+// group list.
+func (a Adapter) eventEntry(rawGroups any, event string) Entry {
+	entry := Entry{Event: event, Binary: "", Narrowed: false, Async: false}
+
+	groups, _ := rawGroups.([]any)
+	for _, g := range groups {
+		group, _ := g.(map[string]any)
+
+		inner, _ := group[hooksKey].([]any)
+		for _, h := range inner {
+			hook, _ := h.(map[string]any)
+
+			cmd, _ := hook[commandKey].(string)
+			if bin, ok := a.entryBinary(cmd, event); ok {
+				_, conditional := hook["if"]
+				entry.Binary = bin
+				entry.Narrowed = (a.conditions && conditional) || (matches(event) && narrows(group["matcher"]))
+				entry.Async = a.background(event, hook)
+			}
+		}
+	}
+
+	return entry
 }
 
 // background reports whether Codex will run the hook without control effects.
@@ -286,7 +304,7 @@ func (a Adapter) prune(groups any, event string) []any {
 			continue
 		}
 
-		inner, ok := group["hooks"].([]any)
+		inner, ok := group[hooksKey].([]any)
 		if !ok {
 			kept = append(kept, rawGroup)
 
@@ -310,7 +328,7 @@ func (a Adapter) prune(groups any, event string) []any {
 			continue
 		}
 
-		group["hooks"] = keptInner
+		group[hooksKey] = keptInner
 		kept = append(kept, group)
 	}
 

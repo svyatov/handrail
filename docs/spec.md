@@ -1,6 +1,6 @@
 # handrail v2 specification
 
-handrail is a cross-harness guardrail manager: users declare rules once, in one neutral format, and handrail enforces them through each harness's native hooks. The engine is a performance-critical Go CLI. Three CLI Adapters support Claude Code, Codex CLI, and oh-my-pi (`omp`); only Claude Code and Codex CLI have full plugin packages. Omp uses a binary-managed native extension, not a bootstrap downloader or skill package. Upstream Pi is a separate harness and is not supported.
+handrail is a cross-harness guardrail manager: users declare rules once, in one neutral format, and handrail enforces them through each harness's native hooks. The engine is a performance-critical Go CLI. Four CLI Adapters support Claude Code, Codex CLI, oh-my-pi (`omp`), and Antigravity (`agy`); only Claude Code and Codex CLI have full plugin packages. Omp uses a binary-managed native extension, and Antigravity uses global `hooks.json` entries without a plugin manifest or bootstrap downloader. Upstream Pi is a separate harness and is not supported.
 
 Rule semantics assume hostile input, because a prompt-injected agent produces every input a careless agent does and worse. The hook path is best-effort and never a security boundary: every harness has a documented way to switch hooks off (section 4), and handrail detects those it can see rather than claiming to defend them.
 
@@ -175,7 +175,7 @@ Suspending a guardrail on purpose is a normal act, and handrail's answer is one 
 
 ADRs: [0002](adr/0002-claude-code-event-vocabulary.md), [0018](adr/0018-one-enforcement-path.md).
 
-One Go binary; the Adapters live in one internal package, `harness`, one value per harness. Claude Code and Codex CLI share a Claude-shaped hook config and payload/decision protocol. Omp has native normalization and an embedded JavaScript extension that transports events and delivers decisions, never evaluates rules. Sync writes user-level config entries for Claude/Codex and one owned omp extension. Every event invokes `handrail hook <harness> <event>` with the harness named explicitly; no runtime harness auto-detection. That invocation evaluates all matching rules across all tiers through the same engine and Decision log.
+One Go binary; the Adapters live in one internal package, `harness`, one value per harness. Claude Code and Codex CLI share a Claude-shaped hook config and payload/decision protocol. Omp has native normalization and an embedded JavaScript extension that transports events and delivers decisions, never evaluates rules. Antigravity (`agy`) has native camelCase payload normalization and JSON hook output under `~/.gemini/config/hooks.json`. Sync writes user-level config entries for Claude, Codex, and Antigravity and one owned omp extension. Every event invokes `handrail hook <harness> <event>` with the harness named explicitly; no runtime harness auto-detection. That invocation evaluates all matching rules across all tiers through the same engine and Decision log.
 
 handrail has one enforcement path, the hook path. It never translates a rule into a harness's own permission or execpolicy syntax, and `doctor` reports when its hooks would not run (section 6). Its hook is synchronous, because Claude Code shows the human no message from an asynchronous hook.
 
@@ -232,6 +232,24 @@ The source-reviewed contract is oh-my-pi 18.6.2, [revision 1c0993c](https://gith
 - **Ownership and inspection:** the exact first-line marker `// handrail-managed: omp-v1` and JSON executable declaration identify an owned module. Sync atomically upgrades managed regular files, preserving mode; foreign files, invalid metadata, directories and target symlinks are untouched conflicts. Doctor requires the entire current module, reports seven canonical mappings and checks its executable. A cwd-local `.omp/extensions/handrail.js`, `handrail.ts` or `handrail/` can shadow the module and is reported. `extension integrity is checked; effective omp discovery and enablement are not verified`: `--no-extensions`, `--trusted-extension`, `disabledExtensions` and live source suspension can disable it. Doctor does not parse layered YAML or prove live enforcement.
 - **Session marker:** the factory sets `HANDRAIL_OMP_SESSION=1`, preventing agent-side mode changes. It is not a session ID; child identity never goes into shared process environment or module state.
 
+### Antigravity (`agy`)
+
+Antigravity CLI (`agy`), Antigravity App, and Antigravity IDE share a single global hooks file at `~/.gemini/config/hooks.json` with camelCase JSON payloads on stdin and camelCase JSON responses on stdout.
+
+| Canonical event | Native event in `hooks.json` | Delivery |
+|---|---|---|
+| `PreToolUse` | `PreToolUse` (grouped, `matcher: "*"`) | `decision: "deny"` with `reason` for blocks; `decision: "force_ask"` with `reason` for asks (ignores cached Always Allow); `decision: "allow"` with `reason` for warnings, or bare `allow` |
+| `PostToolUse` | `PostToolUse` (grouped, `matcher: "*"`) | Returns `{}`; never sets `overwriteResult` (which replaces tool output destructively). Silent: matches record in the Decision log only |
+| `UserPromptSubmit` | `PreInvocation` (flat) | Evaluated only when `invocationNum == 0` (or absent) so rules fire once per submitted user prompt (`lastUserInput`). Block emits `injectSteps: [{errorMessage: {userMessage}}]` with `terminationBehavior: "terminate"`; warn emits `injectSteps: [{systemMessage: {systemMessage, metadata: {source, user_markdown}}}]` |
+| `SessionStart` | `SessionStart` (flat) | Injects context and notices via `injectSteps` `systemMessage` with optional `metadata.user_markdown` for human-visible text |
+| `Stop` | `Stop` (flat) | Block emits `decision: "continue"` with `reason` once, honoring `continuationActive` (or `executionNum > 0`). Skips `USER_CANCELED` and `TERMINAL_CUSTOM_HOOK` terminations. Silent on warn; `response` is absent because Antigravity omits the last assistant message |
+
+`PermissionRequest`, `SessionEnd`, `SubagentStart`, `SubagentStop`, `PreCompact`, and `Interrupt` are not exposed by Antigravity `hooks.json` and degrade to skip, reported by `sync` and `doctor`.
+
+- **Native fields:** `run_command` is `shell`, reading `CommandLine` (or `command`) into `command` (which yields shell file payloads) and `BypassSandbox: true` into `unsandboxed: true` (non-bool sets `unreadable: unsandboxed`). `read_file` is `file_read` (`Path` -> `path`). `write_file` is `file_edit` (`Path` -> `path`, `Content` -> `content`, empty string `Content` -> `writes_empty`). `edit_file` is `file_edit`, supporting both top-level `Target`/`Replacement` and batch `Edits[]` (one payload per edit, preserving path/content/`removed_content` correlation; empty or malformed `Edits` yields an unreadable `file_edit` payload). `search_web` is `network` (its `domain` filter is not a `url`). `call_mcp_tool` is `mcp` (`ServerName` -> `server`, `ToolName` added as a `tool` Spelling); `list_resources` and `read_resource` are `mcp` (`ServerName` -> `server`); eager `mcp_*` tools are `mcp` with `unreadable: server` (no guessed single-underscore split). `invoke_subagent` is `agent`, supporting both single (`TypeName`, `Prompt`, `Model`) and `Subagents[]` batch forms (one payload per entry). Other tools classify as `other` and read `CommandLine`/`command`, `Path`, `Content`, `Model`/`model`, and `Url`/`URL`/`url` by key presence.
+- **Installation and inspection:** `handrail sync --harness agy` detects an install when any of `~/.gemini/config`, `~/.gemini/antigravity-cli`, `~/.gemini/antigravity`, or `~/.gemini/antigravity-ide` exists as a directory, and writes the `"handrail"` hook object into `~/.gemini/config/hooks.json`, preserving all other named hooks. `doctor` checks all five entries, binary path and runnability, narrowed matchers on `PreToolUse`/`PostToolUse`, `enabled: false` on the global `"handrail"` block, and higher-priority workspace `.agents/hooks.json` (and `.agent`, `_agents`, `_agent`) files from `cwd` up to the Project root that define `"handrail"`.
+- **Session marker and limits:** Antigravity exports `ANTIGRAVITY_CONVERSATION_ID`, which `handrail mode` checks before changing enforcement state. Remote agent sessions (`--remote-agent`) bypass local hooks, and other `PreToolUse` hooks using `overwrite` can rewrite inspected tool arguments. Hook failures fail open.
+
 
 Codex's hash-based hook trust prompts once per entry change; the stable one-entry-per-event shape (section 3) keeps that to a single approval.
 
@@ -265,7 +283,7 @@ handrail records what it decided, never what the agent did. The harness's own tr
 
 ## 6. CLI surface
 
-ADRs: [0006](adr/0006-cli-and-plugin-surface.md), [0015](adr/0015-decision-log.md), [0017](adr/0017-enforcement-state.md), [0018](adr/0018-one-enforcement-path.md), [0022](adr/0022-repo-survey.md). Twelve commands; harness identifiers are the harness's binary name (`claude`, `codex`).
+ADRs: [0006](adr/0006-cli-and-plugin-surface.md), [0015](adr/0015-decision-log.md), [0017](adr/0017-enforcement-state.md), [0018](adr/0018-one-enforcement-path.md), [0022](adr/0022-repo-survey.md). Twelve commands; harness identifiers are the harness's binary name (`claude`, `codex`, `omp`, `agy`).
 
 | Command | Does |
 |---|---|
@@ -282,7 +300,7 @@ ADRs: [0006](adr/0006-cli-and-plugin-surface.md), [0015](adr/0015-decision-log.m
 | `version` | Version, commit, date (GoReleaser-injected). `handrail --version` and `handrail -v` are aliases. |
 | `help [command]` | The usage on stdout, or with a command, what `<command> -h` prints: its flags, or for `hook` and `import`, whose arguments are positional, their own usage. `handrail --help` and `handrail -h` are aliases. |
 
-For omp, doctor checks the owned extension bytes, its executable, seven canonical mappings and cwd-local shadow candidates instead of Claude-shaped command entries. It explicitly does not verify effective discovery or enablement; see section 4.
+For omp, doctor checks the owned extension bytes, its executable, seven canonical mappings and cwd-local shadow candidates instead of Claude-shaped command entries. It explicitly does not verify effective discovery or enablement; see section 4. For agy, doctor checks the five entries in `~/.gemini/config/hooks.json` under `"handrail"`, matcher narrowing, `enabled: false`, and workspace `hooks.json` files shadowing `"handrail"`.
 
 - **`--json`** on `check`, `test` and `log`; `survey` prints JSON only.
   - `test`: `{outcome, matched: [{rule, tier, action, degraded_from, message}]}`, where `outcome` is one of `allow`, `warn`, `ask`, `block`, and `degraded_from` is the action the rule file names where section 4 replaced it, else null. The object also carries what the human-readable output prints: per payload, the Candidates with their Spellings and `unreadable`; the human line; trial marks; and the enforcement state.
@@ -359,7 +377,7 @@ Named so their absence reads as decided, not forgotten.
 
 ### Non-goals
 
-- Harnesses beyond Claude Code, Codex CLI and oh-my-pi. Upstream Pi is not an alias for omp and is not supported.
+- Harnesses beyond Claude Code, Codex CLI, oh-my-pi and Antigravity. Upstream Pi is not an alias for omp and is not supported.
 - Windows, for the same reason. [The Windows research](https://github.com/svyatov/handrail/blob/research/windows-support/docs/research/windows-support.md) costs it, if it is ever reopened as a new effort.
 - Rule packs or sharing beyond a single repo. Guardrails are individual to a repo and a person; the replacement is repo-aware proposal (section 7).
 - Cloud-session enforcement: cloud sessions read neither user settings nor a local binary.

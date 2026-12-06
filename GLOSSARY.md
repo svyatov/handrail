@@ -5,7 +5,7 @@ A cross-harness guardrail manager: users declare rules once, and handrail enforc
 ## Language
 
 **Harness**:
-An agentic coding tool that exposes lifecycle hooks. handrail supports Claude Code, Codex CLI, and oh-my-pi.
+An agentic coding tool that exposes lifecycle hooks. handrail supports Claude Code, Codex CLI, oh-my-pi, and Antigravity (`agy`).
 _Avoid_: agent, IDE, editor, platform
 
 **Hook**:

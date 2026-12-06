@@ -1,0 +1,195 @@
+# Antigravity (agy) lifecycle events and JSON delivery protocol.
+exec handrail trust
+exec handrail log on
+
+# PreToolUse: allow, warn (with reason), agent_only warn (no human reason).
+stdin tool_allow.json
+exec handrail hook agy PreToolUse
+stdout '^\{\n  "decision": "allow"\n\}$'
+
+stdin tool_warn.json
+exec handrail hook agy PreToolUse
+stdout '"decision": "allow"'
+stdout '"reason": "handrail warn: warn-echo \(project-shared\)"'
+
+stdin tool_agent_only.json
+exec handrail hook agy PreToolUse
+stdout '^\{\n  "decision": "allow"\n\}$'
+
+# PostToolUse: silent JSON {}, match is recorded in the Decision log.
+stdin post_echo.json
+exec handrail hook agy PostToolUse
+stdout '^\{\}$'
+exec handrail log --rule post-echo --json
+stdout '"harness":"agy"'
+stdout '"event":"PostToolUse"'
+stdout '"session_id":"conv-events"'
+
+# UserPromptSubmit (PreInvocation): invocationNum == 0 evaluates; > 0 skips.
+stdin prompt_allow.json
+exec handrail hook agy UserPromptSubmit
+stdout '^\{\}$'
+
+stdin prompt_warn.json
+exec handrail hook agy UserPromptSubmit
+stdout '"systemMessage": "handrail warn: warn-prompt'
+stdout '"user_markdown": "handrail warn: warn-prompt'
+! stdout 'terminationBehavior'
+
+stdin prompt_agent_only.json
+exec handrail hook agy UserPromptSubmit
+stdout '"systemMessage": "handrail warn: coach-prompt'
+! stdout 'user_markdown'
+
+stdin prompt_block.json
+exec handrail hook agy UserPromptSubmit
+stdout '"terminationBehavior": "terminate"'
+stdout '"userMessage": "handrail block: block-deploy'
+
+stdin prompt_second_invocation.json
+exec handrail hook agy UserPromptSubmit
+stdout '^\{\}$'
+
+# SessionStart: injects context and human markdown; off mode still sends notice.
+stdin session_start.json
+exec handrail hook agy SessionStart
+stdout '"systemMessage": "handrail warn: start-note'
+stdout '"user_markdown": "handrail warn: start-note'
+
+exec handrail mode off
+stdin session_start.json
+exec handrail hook agy SessionStart
+stdout '"systemMessage": "handrail: the enforcement state is off'
+stdout '"user_markdown": "handrail: the enforcement state is off'
+stdin tool_warn.json
+exec handrail hook agy PreToolUse
+stdout '^\{\n  "decision": "allow"\n\}$'
+exec handrail mode enforce
+
+# Stop: block continues once; continuationActive and executionNum > 0 suppress
+# loop; USER_CANCELED and TERMINAL_CUSTOM_HOOK skip; warn allows silently.
+stdin stop_first.json
+exec handrail hook agy Stop
+stdout '"decision": "continue"'
+stdout '"reason": "handrail block: verify-tests'
+
+stdin stop_continuing.json
+exec handrail hook agy Stop
+stdout '"decision": "allow"'
+! stdout '"reason"'
+
+stdin stop_exec_num.json
+exec handrail hook agy Stop
+stdout '"decision": "allow"'
+
+stdin stop_canceled.json
+exec handrail hook agy Stop
+stdout '"decision": "allow"'
+
+stdin stop_terminal_custom.json
+exec handrail hook agy Stop
+stdout '"decision": "allow"'
+
+-- .git/HEAD --
+ref: refs/heads/main
+-- .handrail/warn-echo.md --
+---
+event: PreToolUse
+kind: shell
+action: warn
+conditions:
+  - field: command
+    starts_with: echo warnme
+---
+Careful with echo.
+-- .handrail/local/coach-echo.md --
+---
+event: PreToolUse
+kind: shell
+action: warn
+agent_only: true
+conditions:
+  - field: command
+    starts_with: echo coachme
+---
+Coaching note.
+-- .handrail/post-echo.md --
+---
+event: PostToolUse
+kind: shell
+action: warn
+conditions:
+  - field: command
+    starts_with: echo postme
+---
+Logged after echo.
+-- .handrail/warn-prompt.md --
+---
+event: UserPromptSubmit
+action: warn
+conditions:
+  - field: prompt
+    contains: careful
+---
+Take care on this prompt.
+-- .handrail/local/coach-prompt.md --
+---
+event: UserPromptSubmit
+action: warn
+agent_only: true
+conditions:
+  - field: prompt
+    contains: whisper
+---
+Quiet guidance.
+-- .handrail/block-deploy.md --
+---
+event: UserPromptSubmit
+action: block
+conditions:
+  - field: prompt
+    contains: deploy-prod
+---
+Production deploys are blocked.
+-- .handrail/start-note.md --
+---
+event: SessionStart
+action: warn
+---
+Standing session context.
+-- .handrail/verify-tests.md --
+---
+event: Stop
+action: block
+---
+Run tests before stopping.
+-- tool_allow.json --
+{"hookEventName":"PreToolUse","conversationId":"conv-events","cwd":"$WORK","toolCall":{"id":"1","name":"run_command","args":{"CommandLine":"ls"}}}
+-- tool_warn.json --
+{"hookEventName":"PreToolUse","conversationId":"conv-events","cwd":"$WORK","toolCall":{"id":"2","name":"run_command","args":{"CommandLine":"echo warnme"}}}
+-- tool_agent_only.json --
+{"hookEventName":"PreToolUse","conversationId":"conv-events","cwd":"$WORK","toolCall":{"id":"3","name":"run_command","args":{"CommandLine":"echo coachme"}}}
+-- post_echo.json --
+{"hookEventName":"PostToolUse","conversationId":"conv-events","cwd":"$WORK","toolCall":{"id":"4","name":"run_command","args":{"CommandLine":"echo postme"}}}
+-- prompt_allow.json --
+{"hookEventName":"PreInvocation","invocationNum":0,"conversationId":"conv-events","cwd":"$WORK","lastUserInput":"hello"}
+-- prompt_warn.json --
+{"hookEventName":"PreInvocation","invocationNum":0,"conversationId":"conv-events","cwd":"$WORK","lastUserInput":"be careful please"}
+-- prompt_agent_only.json --
+{"hookEventName":"PreInvocation","invocationNum":0,"conversationId":"conv-events","cwd":"$WORK","lastUserInput":"whisper this"}
+-- prompt_block.json --
+{"hookEventName":"PreInvocation","invocationNum":0,"conversationId":"conv-events","cwd":"$WORK","lastUserInput":"deploy-prod now"}
+-- prompt_second_invocation.json --
+{"hookEventName":"PreInvocation","invocationNum":1,"conversationId":"conv-events","cwd":"$WORK","lastUserInput":"deploy-prod now"}
+-- session_start.json --
+{"hookEventName":"SessionStart","conversationId":"conv-events","cwd":"$WORK"}
+-- stop_first.json --
+{"hookEventName":"Stop","executionNum":0,"terminationReason":"NO_TOOL_CALL","fullyIdle":true,"continuationActive":false,"conversationId":"conv-events","cwd":"$WORK"}
+-- stop_continuing.json --
+{"hookEventName":"Stop","executionNum":1,"terminationReason":"NO_TOOL_CALL","fullyIdle":true,"continuationActive":true,"conversationId":"conv-events","cwd":"$WORK"}
+-- stop_exec_num.json --
+{"hookEventName":"Stop","executionNum":1,"terminationReason":"NO_TOOL_CALL","fullyIdle":true,"conversationId":"conv-events","cwd":"$WORK"}
+-- stop_canceled.json --
+{"hookEventName":"Stop","executionNum":0,"terminationReason":"USER_CANCELED","fullyIdle":true,"continuationActive":false,"conversationId":"conv-events","cwd":"$WORK"}
+-- stop_terminal_custom.json --
+{"hookEventName":"Stop","executionNum":0,"terminationReason":"TERMINAL_CUSTOM_HOOK","fullyIdle":true,"continuationActive":false,"conversationId":"conv-events","cwd":"$WORK"}

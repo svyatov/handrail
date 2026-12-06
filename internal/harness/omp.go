@@ -78,7 +78,7 @@ func ompKind(name string) string {
 	case "bash":
 		return kindShell
 	case ompReadTool:
-		return "file_read"
+		return kindFileRead
 	case ompWriteTool:
 		return kindFileEdit
 	case "web_search":

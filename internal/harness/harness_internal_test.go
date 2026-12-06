@@ -48,6 +48,19 @@ func TestEveryAdapterFollowsItsRelocationVariable(t *testing.T) {
 
 	for _, adapter := range Adapters() {
 		t.Run(adapter.Name, func(t *testing.T) {
+			if adapter.Name == nameAgy {
+				// Antigravity has no config-dir relocation env var; it always
+				// reads ~/.gemini/config/hooks.json under HOME.
+				home := t.TempDir()
+				t.Setenv("HOME", home)
+
+				if got, want := adapter.ConfigPath(), filepath.Join(home, ".gemini", "config", "hooks.json"); got != want {
+					t.Errorf("ConfigPath() = %q, want %q", got, want)
+				}
+
+				return
+			}
+
 			if adapter.homeEnv == "" {
 				t.Fatalf("%s has no homeEnv, so its relocation variable is ignored", adapter.Name)
 			}

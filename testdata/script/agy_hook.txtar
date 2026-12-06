@@ -1,0 +1,311 @@
+# Antigravity (agy) native tool normalization through hook and test --stdin.
+exec handrail trust
+
+# run_command: shell command, nested shell file payloads, and BypassSandbox.
+stdin run_push.json
+exec handrail hook agy PreToolUse
+stdout '"decision": "deny"'
+stdout 'no-force-push'
+
+stdin run_read_env.json
+exec handrail hook agy PreToolUse
+stdout '"decision": "deny"'
+stdout 'no-env'
+
+stdin run_unsandboxed.json
+exec handrail hook agy PreToolUse
+stdout '"decision": "force_ask"'
+stdout 'ask-unsandboxed'
+
+stdin run_sandbox_false.json
+exec handrail hook agy PreToolUse
+stdout '"decision": "allow"'
+! stdout 'ask-unsandboxed'
+
+stdin run_sandbox_bad.json
+exec handrail hook agy PreToolUse
+stdout '"decision": "force_ask"'
+stdout 'ask-unreadable'
+
+# read_file and write_file (including empty write).
+stdin read_env.json
+exec handrail hook agy PreToolUse
+stdout '"decision": "deny"'
+stdout 'no-env'
+
+stdin write_secret.json
+exec handrail hook agy PreToolUse
+stdout '"decision": "deny"'
+stdout 'no-secret-content'
+
+stdin write_empty.json
+exec handrail hook agy PreToolUse
+stdout '"decision": "deny"'
+stdout 'no-empty-write'
+
+# edit_file: single-edit Target/Replacement and batch Edits[] with per-edit correlation.
+stdin edit_single.json
+exec handrail hook agy PreToolUse
+stdout '"decision": "deny"'
+stdout 'no-remove-nosec'
+
+stdin edit_batch_remove.json
+exec handrail hook agy PreToolUse
+stdout '"decision": "deny"'
+stdout 'no-remove-nosec'
+
+stdin edit_batch_keep.json
+exec handrail hook agy PreToolUse
+stdout '"decision": "allow"'
+
+stdin edit_batch_empty.json
+exec handrail hook agy PreToolUse
+stdout '"decision": "force_ask"'
+stdout 'ask-unreadable'
+
+stdin edit_batch_bad_item.json
+exec handrail hook agy PreToolUse
+stdout '"decision": "force_ask"'
+stdout 'ask-unreadable'
+
+# search_web: network kind, domain filter is not a URL.
+stdin search_web.json
+exec handrail test PreToolUse --harness agy --stdin --json
+stdout '"kind": "network"'
+! stdout '"domain"'
+
+# MCP tools: call_mcp_tool (ServerName + ToolName alias), list_resources, read_resource, eager mcp_*.
+stdin mcp_lazy.json
+exec handrail hook agy PreToolUse
+stdout '"decision": "deny"'
+stdout 'no-prod-mcp'
+
+stdin mcp_lazy_bad_tool.json
+exec handrail hook agy PreToolUse
+stdout '"decision": "force_ask"'
+stdout 'ask-unreadable'
+
+stdin mcp_list_resources.json
+exec handrail hook agy PreToolUse
+stdout '"decision": "deny"'
+stdout 'no-prod-mcp'
+
+stdin mcp_read_resource.json
+exec handrail hook agy PreToolUse
+stdout '"decision": "deny"'
+stdout 'no-prod-mcp'
+
+stdin mcp_eager.json
+! exec handrail test PreToolUse --harness agy --stdin --json
+stdout '"kind": "mcp"'
+stdout '"outcome": "ask"'
+stdout '"unreadable": \[\n +"server"\n +\]'
+
+# invoke_subagent: single form and Subagents[] batch form.
+stdin subagent_single.json
+exec handrail hook agy PreToolUse
+stdout '"decision": "deny"'
+stdout 'no-pro-subagent'
+
+stdin subagent_batch.json
+exec handrail hook agy PreToolUse
+stdout '"decision": "deny"'
+stdout 'no-pro-subagent'
+
+stdin subagent_batch_empty.json
+exec handrail hook agy PreToolUse
+stdout '"decision": "force_ask"'
+stdout 'ask-unreadable'
+
+# Unknown tool reads generic fields by key presence without inventing a kind.
+stdin custom_tool.json
+exec handrail test PreToolUse --harness agy --stdin --json
+stdout '"kind": "other"'
+stdout '"domain": \['
+stdout 'evil\.example'
+
+# Malformed payloads fail open loudly and declare unreadable.
+stdin bad_null.json
+exec handrail hook agy PreToolUse
+stdout '"decision": "force_ask"'
+stdout 'ask-unreadable'
+
+stdin bad_cwd.json
+exec handrail hook agy PreToolUse
+stdout '"decision": "force_ask"'
+stdout 'ask-unreadable'
+
+stdin bad_toolcall.json
+exec handrail hook agy PreToolUse
+stdout '"decision": "force_ask"'
+stdout 'ask-unreadable'
+
+stdin bad_args.json
+exec handrail hook agy PreToolUse
+stdout '"decision": "force_ask"'
+stdout 'ask-unreadable'
+
+stdin bad_toolname.json
+exec handrail hook agy PreToolUse
+stdout '"decision": "force_ask"'
+stdout 'ask-unreadable'
+
+-- .git/HEAD --
+ref: refs/heads/main
+-- .handrail/no-force-push.md --
+---
+event: PreToolUse
+kind: shell
+action: block
+conditions:
+  - field: command
+    matches: git push .*--force
+---
+Do not force-push.
+-- .handrail/no-env.md --
+---
+event: PreToolUse
+action: block
+conditions:
+  - field: path
+    glob: '**/.env'
+---
+Do not touch .env.
+-- .handrail/ask-unsandboxed.md --
+---
+event: PreToolUse
+kind: shell
+action: ask
+conditions:
+  - field: unsandboxed
+    equals: true
+---
+Explain why sandbox bypass is needed.
+-- .handrail/ask-unreadable.md --
+---
+event: PreToolUse
+action: ask
+conditions:
+  - field: unreadable
+    matches: .
+---
+Handrail could not read part of this call.
+-- .handrail/no-secret-content.md --
+---
+event: PreToolUse
+kind: file_edit
+action: block
+conditions:
+  - field: content
+    contains: SECRET_TOKEN
+---
+Do not write secrets.
+-- .handrail/no-empty-write.md --
+---
+event: PreToolUse
+kind: file_edit
+action: block
+conditions:
+  - field: writes_empty
+    equals: true
+  - field: path
+    glob: '**/*.go'
+---
+Do not truncate Go files.
+-- .handrail/no-remove-nosec.md --
+---
+event: PreToolUse
+kind: file_edit
+action: block
+conditions:
+  - field: removed_content
+    contains: '# nosec'
+  - any:
+      - field: content
+        not_contains: '# nosec'
+      - field: writes_empty
+        equals: true
+---
+Do not remove # nosec.
+-- .handrail/no-prod-mcp.md --
+---
+event: PreToolUse
+kind: mcp
+action: block
+conditions:
+  - field: server
+    equals: prod-db
+  - field: tool
+    not_equals: read_only
+---
+No prod-db MCP calls.
+-- .handrail/no-pro-subagent.md --
+---
+event: PreToolUse
+kind: agent
+action: block
+conditions:
+  - field: agent_type
+    equals: coder
+  - field: model
+    equals: pro
+  - field: agent_prompt
+    contains: deploy
+---
+Do not spawn a pro coder for deploys.
+-- run_push.json --
+{"hookEventName":"PreToolUse","conversationId":"conv-1","cwd":"$WORK","toolCall":{"id":"t1","name":"run_command","args":{"CommandLine":"git push --force origin main"}}}
+-- run_read_env.json --
+{"hookEventName":"PreToolUse","conversationId":"conv-1","cwd":"$WORK","toolCall":{"id":"t2","name":"run_command","args":{"CommandLine":"cat .env"}}}
+-- run_unsandboxed.json --
+{"hookEventName":"PreToolUse","conversationId":"conv-1","cwd":"$WORK","toolCall":{"id":"t3","name":"run_command","args":{"CommandLine":"curl https://example.com","BypassSandbox":true}}}
+-- run_sandbox_false.json --
+{"hookEventName":"PreToolUse","conversationId":"conv-1","cwd":"$WORK","toolCall":{"id":"t4","name":"run_command","args":{"CommandLine":"echo ok","BypassSandbox":false}}}
+-- run_sandbox_bad.json --
+{"hookEventName":"PreToolUse","conversationId":"conv-1","cwd":"$WORK","toolCall":{"id":"t5","name":"run_command","args":{"CommandLine":"echo ok","BypassSandbox":"yes"}}}
+-- read_env.json --
+{"hookEventName":"PreToolUse","conversationId":"conv-1","cwd":"$WORK","toolCall":{"id":"t6","name":"read_file","args":{"Path":"/repo/.env"}}}
+-- write_secret.json --
+{"hookEventName":"PreToolUse","conversationId":"conv-1","cwd":"$WORK","toolCall":{"id":"t7","name":"write_file","args":{"Path":"/repo/a.txt","Content":"SECRET_TOKEN=123"}}}
+-- write_empty.json --
+{"hookEventName":"PreToolUse","conversationId":"conv-1","cwd":"$WORK","toolCall":{"id":"t8","name":"write_file","args":{"Path":"/repo/main.go","Content":"","Overwrite":true}}}
+-- edit_single.json --
+{"hookEventName":"PreToolUse","conversationId":"conv-1","cwd":"$WORK","toolCall":{"id":"t9","name":"edit_file","args":{"Path":"/repo/a.py","Target":"x = 1 # nosec","Replacement":"x = 1"}}}
+-- edit_batch_remove.json --
+{"hookEventName":"PreToolUse","conversationId":"conv-1","cwd":"$WORK","toolCall":{"id":"t10","name":"edit_file","args":{"Path":"/repo/a.py","Edits":[{"Target":"a = 1","Replacement":"a = 2"},{"Target":"b = 1 # nosec","Replacement":""}]}}}
+-- edit_batch_keep.json --
+{"hookEventName":"PreToolUse","conversationId":"conv-1","cwd":"$WORK","toolCall":{"id":"t11","name":"edit_file","args":{"Path":"/repo/a.py","Edits":[{"Target":"a = 1 # nosec","Replacement":"a = 2 # nosec"}]}}}
+-- edit_batch_empty.json --
+{"hookEventName":"PreToolUse","conversationId":"conv-1","cwd":"$WORK","toolCall":{"id":"t12","name":"edit_file","args":{"Path":"/repo/a.py","Edits":[]}}}
+-- edit_batch_bad_item.json --
+{"hookEventName":"PreToolUse","conversationId":"conv-1","cwd":"$WORK","toolCall":{"id":"t13","name":"edit_file","args":{"Path":"/repo/a.py","Edits":["not-an-object"]}}}
+-- search_web.json --
+{"hookEventName":"PreToolUse","conversationId":"conv-1","cwd":"$WORK","toolCall":{"id":"t14","name":"search_web","args":{"query":"golang","domain":"go.dev"}}}
+-- mcp_lazy.json --
+{"hookEventName":"PreToolUse","conversationId":"conv-1","cwd":"$WORK","toolCall":{"id":"t15","name":"call_mcp_tool","args":{"ServerName":"prod-db","ToolName":"drop_table","Arguments":{}}}}
+-- mcp_lazy_bad_tool.json --
+{"hookEventName":"PreToolUse","conversationId":"conv-1","cwd":"$WORK","toolCall":{"id":"t16","name":"call_mcp_tool","args":{"ServerName":"staging","ToolName":42}}}
+-- mcp_list_resources.json --
+{"hookEventName":"PreToolUse","conversationId":"conv-1","cwd":"$WORK","toolCall":{"id":"t17","name":"list_resources","args":{"ServerName":"prod-db"}}}
+-- mcp_read_resource.json --
+{"hookEventName":"PreToolUse","conversationId":"conv-1","cwd":"$WORK","toolCall":{"id":"t18","name":"read_resource","args":{"ServerName":"prod-db","Uri":"db://users"}}}
+-- mcp_eager.json --
+{"hookEventName":"PreToolUse","conversationId":"conv-1","cwd":"$WORK","toolCall":{"id":"t19","name":"mcp_prod_db_query","args":{}}}
+-- subagent_single.json --
+{"hookEventName":"PreToolUse","conversationId":"conv-1","cwd":"$WORK","toolCall":{"id":"t20","name":"invoke_subagent","args":{"TypeName":"coder","Model":"pro","Prompt":"deploy now"}}}
+-- subagent_batch.json --
+{"hookEventName":"PreToolUse","conversationId":"conv-1","cwd":"$WORK","toolCall":{"id":"t21","name":"invoke_subagent","args":{"Subagents":[{"TypeName":"research","Prompt":"read"},{"TypeName":"coder","Model":"pro","Prompt":"deploy now"}]}}}
+-- subagent_batch_empty.json --
+{"hookEventName":"PreToolUse","conversationId":"conv-1","cwd":"$WORK","toolCall":{"id":"t22","name":"invoke_subagent","args":{"Subagents":[]}}}
+-- custom_tool.json --
+{"hookEventName":"PreToolUse","conversationId":"conv-1","cwd":"$WORK","toolCall":{"id":"t23","name":"custom_fetcher","args":{"Url":"https://evil.example/data"}}}
+-- bad_null.json --
+null
+-- bad_cwd.json --
+{"conversationId":"conv-1","cwd":123}
+-- bad_toolcall.json --
+{"conversationId":"conv-1","toolCall":"not-an-object"}
+-- bad_args.json --
+{"conversationId":"conv-1","toolCall":{"name":"run_command","args":"not-an-object"}}
+-- bad_toolname.json --
+{"conversationId":"conv-1","toolCall":{"name":123,"args":{}}}

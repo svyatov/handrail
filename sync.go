@@ -110,7 +110,7 @@ func syncTargets(only string, stderr io.Writer) []harness.Adapter {
 	}
 
 	if len(targets) == 0 {
-		found := "no harness found; install Claude Code, Codex CLI or oh-my-pi and run it once"
+		found := "no harness found; install Claude Code, Codex CLI, oh-my-pi or Antigravity and run it once"
 		if only != "" {
 			found = only + " not found; install it and run it once"
 		}

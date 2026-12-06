@@ -110,12 +110,12 @@ func claudeLayers(adapter Adapter, root, cwd string) ([]layer, int, error) {
 // approves reports whether settings hold a PermissionRequest hook, which can
 // answer an ask in the human's place.
 func approves(settings map[string]any) bool {
-	hooks, _ := settings["hooks"].(map[string]any)
+	hooks, _ := settings[hooksKey].(map[string]any)
 	groups, _ := hooks["PermissionRequest"].([]any)
 
 	return slices.ContainsFunc(groups, func(g any) bool {
 		group, _ := g.(map[string]any)
-		inner, _ := group["hooks"].([]any)
+		inner, _ := group[hooksKey].([]any)
 
 		return len(inner) > 0
 	})
@@ -189,7 +189,7 @@ func hooksFeature(toml string) feature {
 		}
 
 		for _, kv := range inline(name, value, bare) {
-			if key, ok := strings.CutPrefix(kv[0], "features."); ok && (key == "hooks" || key == "codex_hooks") {
+			if key, ok := strings.CutPrefix(kv[0], "features."); ok && (key == hooksKey || key == "codex_hooks") {
 				hooks = feature{key: key, on: strings.TrimSpace(kv[1]) == "true", set: true}
 			}
 		}
