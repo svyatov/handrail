@@ -14,6 +14,15 @@ its replacement and the earliest version that removes it. The removal of
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-06
+
+### Added
+
+- Native Antigravity (`agy`) CLI adapter: `handrail sync --harness agy` installs handrail's `"handrail"` hook entries into `~/.gemini/config/hooks.json` (shared by Antigravity CLI, App, and IDE) while preserving all other named hooks. Maps `PreToolUse` (`deny`, `force_ask`, `allow`), `PostToolUse` (silent, Decision log only), `UserPromptSubmit` (`PreInvocation` on `invocationNum == 0`, with `terminate` + `errorMessage` for blocks and `injectSteps` for warnings), `SessionStart` (`injectSteps`), and `Stop` (`continue` once, honoring `continuationActive`). Normalizes native camelCase payloads and tools (`run_command` with `BypassSandbox`, `read_file`, `write_file`, single and batch `edit_file`, `search_web`, `call_mcp_tool`, `list_resources`, `read_resource`, eager `mcp_*`, and single/batch `invoke_subagent`).
+- `handrail doctor` checks Antigravity hook entries, narrowed matchers, `enabled: false` on the global `"handrail"` block, and workspace `.agents`/`.agent`/`_agents`/`_agent` `hooks.json` files that can shadow the global hook.
+- `handrail mode` refuses enforcement state changes inside an Antigravity session (`ANTIGRAVITY_CONVERSATION_ID`).
+- `handrail survey` discovers `GEMINI.md`, `.agents/rules/**/*.md` (with committed-symlink protection), and user-level `~/.gemini/config/{GEMINI.md,AGENTS.md,rules/*.md}`. The `analyze` skill adds Antigravity transcript lookup.
+
 ## [0.6.0] - 2026-10-18
 
 ### Added
@@ -263,7 +272,8 @@ Prerelease that proved the release pipeline end to end: the GoReleaser build,
 the checksum manifest, and the tap cask. The Claude Code and Codex CLI plugins
 landed after it, in 0.1.0.
 
-[unreleased]: https://github.com/svyatov/handrail/compare/v0.6.0...HEAD
+[unreleased]: https://github.com/svyatov/handrail/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/svyatov/handrail/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/svyatov/handrail/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/svyatov/handrail/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/svyatov/handrail/compare/v0.4.2...v0.5.0
