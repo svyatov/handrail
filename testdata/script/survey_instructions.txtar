@@ -12,11 +12,16 @@ stdout '"path": ".claude/CLAUDE.md",\n +"class": "repo"'
 stdout '"path": ".claude/rules/go/style.md",\n +"class": "repo"'
 stdout '"path": "AGENTS.override.md",\n +"class": "repo"'
 stdout '"path": "AGENTS.md",\n +"class": "repo"'
+stdout '"path": "GEMINI.md",\n +"class": "repo"'
+stdout '"path": ".agents/rules/agy/style.md",\n +"class": "repo"'
 stdout '"path": "CONTRIBUTING.md",\n +"class": "repo"'
 stdout '"path": ".*/home/.claude/CLAUDE.md",\n +"class": "user"'
 stdout '"path": ".*/home/.claude/rules/mine.md",\n +"class": "user"'
 ! stdout 'rules/deeper'
 stdout '"path": ".*/home/.codex/AGENTS.md",\n +"class": "user"'
+stdout '"path": ".*/home/.gemini/config/GEMINI.md",\n +"class": "user"'
+stdout '"path": ".*/home/.gemini/config/AGENTS.md",\n +"class": "user"'
+stdout '"path": ".*/home/.gemini/config/rules/global.md",\n +"class": "user"'
 
 # An untracked CLAUDE.local.md is the user's; once git tracks it, the repo's.
 stdout '"path": "CLAUDE.local.md",\n +"class": "user"'
@@ -80,7 +85,8 @@ stdout '"path": ".*/repo/.claude/rules/shared/one.md",\n +"class": "user"'
 # A directory link the repository commits is a stranger's pointer, so it is
 # not followed: it could reach the user's files, or the whole disk.
 symlink .claude/rules/theirs -> $WORK/theirs
-exec git add .claude/rules/theirs
+symlink .agents/rules/theirs -> $WORK/theirs
+exec git add .claude/rules/theirs .agents/rules/theirs
 exec handrail survey
 ! stdout 'theirs'
 
@@ -176,6 +182,10 @@ Go style.
 Override.
 -- repo/AGENTS.md --
 Codex rules. @docs/codex-import.md
+-- repo/GEMINI.md --
+Antigravity rules.
+-- repo/.agents/rules/agy/style.md --
+Antigravity style rule.
 -- repo/CONTRIBUTING.md --
 Contributing.
 -- repo/docs/one.md --
@@ -223,6 +233,12 @@ Mine. @team.md
 -- home/.codex/AGENTS.md --
 Codex global.
 -- home/.codex/AGENTS.override.md --
+-- home/.gemini/config/GEMINI.md --
+Antigravity global GEMINI.
+-- home/.gemini/config/AGENTS.md --
+Antigravity global AGENTS.
+-- home/.gemini/config/rules/global.md --
+Antigravity global rule.
 -- claude/CLAUDE.md --
 Relocated.
 -- codex/AGENTS.md --

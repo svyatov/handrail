@@ -2,7 +2,7 @@
 name: analyze
 description: Mine the current session and handrail's Decision log to propose new handrail Rules, tune existing ones, and conclude rules on trial, with evidence and per-rule approval. Use when the user wants to turn this session's corrections into guardrails, says "analyze this session", "what should I have blocked", "make that a rule so it never happens again", asks whether a rule is working, or wants to promote or drop a trial rule.
 license: MIT
-compatibility: Requires the handrail binary. Transcript lookup supports Claude Code and Codex CLI.
+compatibility: Requires the handrail binary. Transcript lookup supports Claude Code, Codex CLI, and Antigravity.
 ---
 
 # Analyze this session for guardrails
@@ -34,7 +34,16 @@ Codex CLI:
 find "${CODEX_HOME:-$HOME/.codex}/sessions" -name "*-$CODEX_THREAD_ID.jsonl"
 ```
 
-Both harnesses export the id to the shell, so an empty result means the file is
+Antigravity (`agy`):
+
+```sh
+for d in "${ANTIGRAVITY_APP_DATA_DIR:-}" "$HOME/.gemini/antigravity-cli" "$HOME/.gemini/antigravity" "$HOME/.gemini/antigravity-ide"; do
+  [ -n "$d" ] && [ -f "$d/brain/$ANTIGRAVITY_CONVERSATION_ID/.system_generated/logs/transcript.jsonl" ] &&
+    printf '%s\n' "$d/brain/$ANTIGRAVITY_CONVERSATION_ID/.system_generated/logs/transcript.jsonl" && break
+done
+```
+
+All three harnesses export the id to the shell, so an empty result means the file is
 not written yet, not that you have the wrong path. If the id variable itself is
 unset, say so and take the no-transcript route below; never fall back to the
 newest transcript on disk, which is some other session's.

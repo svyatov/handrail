@@ -92,7 +92,7 @@ func setFields(payload *rule.Payload, fields []rule.ExampleField, from []Adapter
 	for _, f := range fields {
 		setField(payload, f, from)
 
-		if f.Name == "command" {
+		if f.Name == commandKey {
 			command = f.Values[0]
 		}
 	}

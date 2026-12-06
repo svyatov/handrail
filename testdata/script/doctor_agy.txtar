@@ -1,0 +1,108 @@
+# Antigravity (agy) doctor checks: install, entries, matchers, enabled flag,
+# and workspace hooks.json shadowing.
+cd repo
+! exec handrail doctor
+stdout '^note +agy: not installed$'
+
+mkdir ../home/.gemini/antigravity-cli
+! exec handrail doctor
+stdout '^problem +agy: no hook entry for PreToolUse; run handrail sync$'
+stdout '^problem +agy: no hook entry for PostToolUse; run handrail sync$'
+stdout '^problem +agy: no hook entry for UserPromptSubmit; run handrail sync$'
+stdout '^problem +agy: no hook entry for SessionStart; run handrail sync$'
+stdout '^problem +agy: no hook entry for Stop; run handrail sync$'
+
+exec handrail sync --harness agy
+exec handrail doctor
+! stdout 'problem'
+stdout '^ok +agy: config at .*/home/\.gemini/config/hooks\.json$'
+stdout '^ok +agy: 5 hook entries current$'
+
+# Narrowed matcher on PreToolUse is caught.
+cp ../narrowed.json ../home/.gemini/config/hooks.json
+! exec handrail doctor
+stdout '^problem +agy: the PreToolUse entry is narrowed by its if or its group.s matcher'
+
+# Global handrail block with enabled: false is caught.
+exec handrail sync --harness agy
+cp ../disabled.json ../home/.gemini/config/hooks.json
+! exec handrail doctor
+stdout '^problem +agy: hooks are disabled: handrail has enabled: false in .*/home/\.gemini/config/hooks\.json$'
+
+# Workspace .agents/hooks.json defining handrail can shadow global handrail,
+# including when doctor runs from a subdirectory inside the repo.
+exec handrail sync --harness agy
+mkdir .agents
+cp ../workspace-shadow.json .agents/hooks.json
+! exec handrail doctor
+stdout '^problem +agy: workspace hooks at .*/repo/\.agents/hooks\.json define handrail and can shadow the user-level handrail hook$'
+
+mkdir sub/deep
+cd sub/deep
+! exec handrail doctor
+stdout '^problem +agy: workspace hooks at .*/repo/\.agents/hooks\.json define handrail and can shadow the user-level handrail hook$'
+
+# Unrelated workspace hooks do not trigger a shadow problem.
+cd ../..
+cp ../workspace-other.json .agents/hooks.json
+exec handrail doctor
+! stdout 'problem'
+
+# Corrupt workspace hooks.json is reported as a problem.
+cp ../broken.json .agents/hooks.json
+! exec handrail doctor
+stdout '^problem +agy: .*hooks\.json'
+rm .agents/hooks.json
+
+# Binary mismatch and non-runnable binary are reported.
+mkdir ../moved
+exec sh -c 'cp "$(command -v handrail)" "$WORK/moved/handrail"'
+exec $WORK/moved/handrail sync --harness agy
+! exec handrail doctor
+stdout '^problem +agy: the PreToolUse entry names .*/moved/handrail, and this binary is /.*; run handrail sync$'
+chmod 0644 ../moved/handrail
+! exec handrail doctor
+stdout '^problem +agy: the PreToolUse entry names .*/moved/handrail, which is not a runnable file; run handrail sync$'
+
+exec handrail sync --harness agy
+exec handrail doctor
+! stdout 'problem'
+
+-- repo/.git/HEAD --
+ref: refs/heads/main
+-- narrowed.json --
+{
+  "handrail": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/local/bin/handrail hook agy PreToolUse"
+          }
+        ]
+      }
+    ]
+  }
+}
+-- disabled.json --
+{
+  "handrail": {
+    "enabled": false
+  }
+}
+-- workspace-shadow.json --
+{
+  "handrail": {
+    "enabled": false
+  }
+}
+-- workspace-other.json --
+{
+  "lint": {
+    "PostToolUse": []
+  }
+}
+-- broken.json --
+{ bad json

@@ -44,7 +44,9 @@ that `path`.
 
 ## `response`
 
-The agent's last message, on `Stop` and `SubagentStop`. The agent writes that
+The agent's last message, on `Stop` and `SubagentStop`. Antigravity `Stop`
+payloads omit the last assistant message, so rules on `response` do not match
+there. The agent writes that
 text, so test what it admits, never what it claims: "block when it says it
 skipped the tests" catches a careless agent, and "block unless it says the tests
 pass" teaches the agent to say so.
@@ -95,8 +97,9 @@ with `kind: network` or `tool` when the rule means fetches.
 ## `network_grant` and `unsandboxed`
 
 On Claude Code, `network_grant` holds the hosts a shell call asks the sandbox to
-open, and `unsandboxed` is `true` when it asks to run outside the sandbox. The
-usual rule asks:
+open, and `unsandboxed` is `true` when it asks to run outside the sandbox. On
+Antigravity, `run_command` with `BypassSandbox: true` also sets `unsandboxed`
+to `true`. The usual rule asks:
 
 ```markdown
 ---
@@ -113,7 +116,7 @@ You asked for network or filesystem access beyond the sandbox. Say which host or
 path you need and why before I approve it.
 ```
 
-It fires only on Claude Code: Codex omits these sandbox fields from hook inputs.
+It fires on Claude Code (and `unsandboxed` also fires on Antigravity): Codex omits these sandbox fields from hook inputs.
 Use a Codex `PermissionRequest` rule to inspect a pending approval instead;
 that event does not imply that the command will run unsandboxed. A user who
 wants disable-sandbox refused outright can set Claude Code's own

@@ -51,6 +51,10 @@ env CODEX_THREAD_ID=abc
 ! exec handrail off
 stderr '\(CODEX_THREAD_ID is set\)'
 env CODEX_THREAD_ID=
+env ANTIGRAVITY_CONVERSATION_ID=abc
+! exec handrail off
+stderr '\(ANTIGRAVITY_CONVERSATION_ID is set\)'
+env ANTIGRAVITY_CONVERSATION_ID=
 exec handrail mode
 stdout '^enforce \(this project: .*\)$'
 

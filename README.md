@@ -22,7 +22,7 @@
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
-- **Three harnesses.** One rule file is enforced in Claude Code, Codex CLI, and oh-my-pi, through each one's native interception mechanism.
+- **Four harnesses.** One rule file is enforced in Claude Code, Codex CLI, oh-my-pi, and Antigravity (`agy`), through each one's native interception mechanism.
 - **One binary, nothing else.** One third-party runtime dependency, the `mvdan.cc/sh/v3/syntax` shell parser. A lint allow-list keeps it that way.
 - **hookify rules come with you.** hookify runs on Claude Code alone; `handrail import hookify` converts what you already wrote.
 - **Single-digit milliseconds.** An event costs a few ms end to end, whether it matches no rule, matches one and logs it, or starts a session and runs every rule's Examples. A test fails CI if any of those medians crosses 20ms.
@@ -133,7 +133,7 @@ A `command` is parsed as a shell program, and a condition tests every command th
 |---|---|
 | `check` | Validate every tier, run each rule's Examples, and print the effective ruleset, annotated with tier, shadowing, disabling, and trial. `--stats` adds each rule's history from the Decision log, and `--json` prints the ruleset as JSON. |
 | `test <event>` | Dry-run one event against the rules. Build the call with `--kind` and `--field key=value`, repeated once per field, or pipe a captured harness payload with `--stdin`. `--harness` picks the harness to simulate, and `--json` prints the result as JSON. Exit 2 when the outcome is block, 3 when it is ask. |
-| `sync` | Write handrail's hooks or native extension into every detected harness, or one with `--harness claude\|codex\|omp`. Claude/Codex plugins run this after a fresh install. |
+| `sync` | Write handrail's hooks or native extension into every detected harness, or one with `--harness claude\|codex\|omp\|agy`. Claude/Codex plugins run this after a fresh install. |
 | `trust` | Grant this repo's committed `.handrail/` rules permission to take effect. |
 | `mode [enforce\|trial\|off] [--global]` | Read or set whether handrail enforces in this project, or machine-wide with `--global`. `on` and `off` are short for `mode enforce` and `mode off`. Every session in a project that is not enforcing opens by saying so. |
 | `log [on\|off]` | Record which rules matched in this project, and read that record back: `--rule NAME`, `--all`, `-n N`, `--json`. Off until you turn it on, and a trial rule's matches are recorded either way. |
@@ -196,6 +196,21 @@ The extension delegates evaluation to the Go engine. Native tool calls can be bl
 Doctor checks module integrity and the recorded executable, not effective discovery or enablement. `--no-extensions`, `--trusted-extension`, `disabledExtensions`, project shadows, and live source suspension can prevent enforcement. Eval internals, user shell escapes, and direct host bridges are not separately intercepted. See the [native event and field contract](docs/spec.md#omp-native-extension) for ambiguous-path and tool limits.
 
 The source-reviewed API baseline is omp 18.6.2. Upstream Pi is a different harness, not an alias. The full add/analyze/survey plugin packages remain Claude/Codex-only.
+
+## Antigravity
+
+With the handrail binary installed and Antigravity (`agy`, Antigravity App, or Antigravity IDE) run at least once:
+
+```bash
+handrail sync --harness agy
+handrail doctor
+```
+
+Sync writes a `"handrail"` hook entry into `~/.gemini/config/hooks.json`, preserving every other named hook in the file. That global hooks file is shared across Antigravity CLI (`agy`), Antigravity App, and Antigravity IDE; hooks in `~/.gemini/antigravity-cli/settings.json` are not loaded by Antigravity.
+
+Five canonical events are mapped onto Antigravity's native `hooks.json` contract: `PreToolUse` (`deny`, `force_ask`, `allow`), `PostToolUse` (silent, logged in the Decision log without overwriting tool output), `UserPromptSubmit` (wired to `PreInvocation`, evaluated once per turn on `invocationNum == 0`, with `terminate` + `errorMessage` for blocks and `injectSteps` for warnings), `SessionStart` (`injectSteps`), and `Stop` (`continue` once, honoring `continuationActive`). `PermissionRequest`, `SessionEnd`, `SubagentStart`, `SubagentStop`, `PreCompact`, and `Interrupt` rules skip and are reported by `sync` and `doctor`.
+
+`handrail doctor` checks all five entries, matcher narrowing, `enabled: false` on the global `"handrail"` block, and workspace `.agents/hooks.json` (or `.agent`, `_agents`, `_agent`) files that define `"handrail"` and can shadow the user-level hook. `handrail survey` also discovers `GEMINI.md`, `.agents/rules/**/*.md`, and user-level `~/.gemini/config/{GEMINI.md,AGENTS.md,rules/*.md}`. See the [Antigravity contract](docs/spec.md#antigravity-agy) for native tool fields and limits.
 
 ## Installing the binary yourself
 
